@@ -530,7 +530,9 @@ struct ContentView: View {
     }
 
     private func doOpen() {
-        guard vm.notchState == .closed else { return }
+        guard vm.notchState == .closed,
+              !AppWindowPresentationCoordinator.shared.hasPresentedWindows
+        else { return }
         hoverOpenedAt = Date()
         withAnimation(animationSpring) {
             vm.open()
@@ -544,7 +546,9 @@ struct ContentView: View {
         hoverTask?.cancel()
         
         if hovering {
-            guard !vm.isHoverAutoOpenSuppressed() else {
+            guard !vm.isHoverAutoOpenSuppressed(),
+                  !AppWindowPresentationCoordinator.shared.hasPresentedWindows
+            else {
                 withAnimation(animationSpring) {
                     isHovering = false
                 }
@@ -568,7 +572,9 @@ struct ContentView: View {
                 guard !Task.isCancelled else { return }
                 
                 await MainActor.run {
-                    guard !self.vm.isHoverAutoOpenSuppressed() else {
+                    guard !self.vm.isHoverAutoOpenSuppressed(),
+                          !AppWindowPresentationCoordinator.shared.hasPresentedWindows
+                    else {
                         withAnimation(animationSpring) {
                             self.isHovering = false
                         }

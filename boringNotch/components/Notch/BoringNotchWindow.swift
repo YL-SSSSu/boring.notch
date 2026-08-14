@@ -39,6 +39,7 @@ final class AppWindowPresentationCoordinator {
             presentedWindows.add(window)
         }
         configureAuxiliaryWindow(window)
+        ScreenMediaBarController.shared.setSuppressedByAuxiliaryWindow(true)
         setNotchWindowsYielding(true)
     }
 
@@ -52,12 +53,10 @@ final class AppWindowPresentationCoordinator {
     }
 
     func relinquishApplicationFocusIfPossible() {
-        let isAssistantVisible = BoringViewCoordinator.shared.currentView == .assistant
-            && NSApp.windows.contains {
-                ($0 is BoringNotchWindow || $0 is BoringNotchSkyLightWindow) && $0.isVisible
-            }
+        let isAssistantVisible = (NSApp.delegate as? AppDelegate)?.hasOpenAssistantNotch == true
         guard !hasPresentedWindows, !isAssistantVisible else { return }
         NSApp.setActivationPolicy(.accessory)
+        NSApp.deactivate()
     }
 
     private func applyPresentationPolicy() {
@@ -68,6 +67,7 @@ final class AppWindowPresentationCoordinator {
         let hasVisibleWindow = presentedWindows.allObjects.contains {
             $0.isVisible && !$0.isMiniaturized
         }
+        ScreenMediaBarController.shared.setSuppressedByAuxiliaryWindow(hasVisibleWindow)
         setNotchWindowsYielding(hasVisibleWindow)
     }
 
@@ -85,6 +85,8 @@ final class AppWindowPresentationCoordinator {
             window.level = shouldYield ? .normal : Self.defaultNotchLevel
             if shouldYield, window.isVisible {
                 window.orderBack(nil)
+            } else if window.isVisible {
+                window.orderFrontRegardless()
             }
         }
     }
@@ -115,6 +117,7 @@ class BoringNotchWindow: NSPanel {
         backgroundColor = .clear
         isMovable = false
         becomesKeyOnlyIfNeeded = true
+        hidesOnDeactivate = false
         
         collectionBehavior = [
             .fullScreenAuxiliary,

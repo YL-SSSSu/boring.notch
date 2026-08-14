@@ -27,8 +27,49 @@ struct AgentFileReadError: LocalizedError {
 enum AIProviderCredentialStore {
     private static let service = "\(Bundle.main.bundleIdentifier ?? "theboringteam.boringnotch").ai-provider"
     private static let account = "chat-completions-api-key"
+    private static let accessCoordinator = CredentialAccessCoordinator()
 
-    static var apiKey: String {
+    private actor CredentialAccessCoordinator {
+        private var cachedAPIKey: String?
+        private var loadTask: Task<String, Never>?
+
+        func loadAPIKey() async -> String {
+            if let cachedAPIKey {
+                return cachedAPIKey
+            }
+            if let loadTask {
+                return await loadTask.value
+            }
+
+            let task = Task.detached(priority: .userInitiated) {
+                AIProviderCredentialStore.loadAPIKeySynchronously()
+            }
+            loadTask = task
+            let value = await task.value
+            cachedAPIKey = value
+            loadTask = nil
+            return value
+        }
+
+        func saveAPIKey(_ rawValue: String) async throws {
+            let normalizedValue = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            try await Task.detached(priority: .userInitiated) {
+                try AIProviderCredentialStore.saveAPIKeySynchronously(normalizedValue)
+            }.value
+            cachedAPIKey = normalizedValue
+            loadTask = nil
+        }
+    }
+
+    static func loadAPIKey() async -> String {
+        await accessCoordinator.loadAPIKey()
+    }
+
+    static func saveAPIKey(_ rawValue: String) async throws {
+        try await accessCoordinator.saveAPIKey(rawValue)
+    }
+
+    private static func loadAPIKeySynchronously() -> String {
         if let value = try? readKeychainValue(), !value.isEmpty {
             return value
         }
@@ -37,17 +78,13 @@ enum AIProviderCredentialStore {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !legacyValue.isEmpty else { return "" }
 
-        if (try? saveAPIKey(legacyValue)) != nil {
+        if (try? saveAPIKeySynchronously(legacyValue)) != nil {
             Defaults[.aiServiceAPIKey] = ""
         }
         return legacyValue
     }
 
-    static var hasAPIKey: Bool {
-        !apiKey.isEmpty
-    }
-
-    static func saveAPIKey(_ rawValue: String) throws {
+    private static func saveAPIKeySynchronously(_ rawValue: String) throws {
         let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = baseQuery
 
@@ -84,6 +121,7 @@ enum AIProviderCredentialStore {
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: account,
+            kSecUseDataProtectionKeychain: true,
         ]
     }
 
@@ -91,6 +129,7 @@ enum AIProviderCredentialStore {
         var query = baseQuery
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
+        query[kSecUseAuthenticationUI] = kSecUseAuthenticationUIFail
 
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
@@ -3038,12 +3077,13 @@ final class AIChatManager: ObservableObject {
     @Published private(set) var lastAgentTrace: AgentRunTrace?
     @Published private(set) var knowledgeDocuments: [AgentKnowledgeDocument] = []
     @Published private(set) var persistenceError: String?
-    @Published private(set) var hasConfiguredAPIKey = AIProviderCredentialStore.hasAPIKey
+    @Published private(set) var hasConfiguredAPIKey = false
 
     private let conversationStoreURL: URL
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private var conversationPersistenceError: String?
+    private var credentialRefreshTask: Task<Void, Never>?
 
     private init() {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -3156,12 +3196,16 @@ final class AIChatManager: ObservableObject {
         _ = knowledgeStore.reloadFromDisk()
         _ = memoryStore.reloadFromDisk()
         knowledgeDocuments = knowledgeStore.documents
-        refreshCredentialState()
         updatePersistenceError()
     }
 
     func refreshCredentialState() {
-        hasConfiguredAPIKey = AIProviderCredentialStore.hasAPIKey
+        credentialRefreshTask?.cancel()
+        credentialRefreshTask = Task { [weak self] in
+            let apiKey = await AIProviderCredentialStore.loadAPIKey()
+            guard !Task.isCancelled else { return }
+            self?.hasConfiguredAPIKey = !apiKey.isEmpty
+        }
     }
 
     @discardableResult
@@ -3620,7 +3664,7 @@ final class AIChatManager: ObservableObject {
     ]
 
     private func requestReply(for prompt: String, agentRun: AgentPreparedRun) async throws -> AIReply {
-        let config = try resolveServiceConfig()
+        let config = try await resolveServiceConfig()
         let decoded = try await performChatCompletion(
             config: config,
             messages: buildPayloadMessages(
@@ -3682,7 +3726,7 @@ final class AIChatManager: ObservableObject {
             )
         }
 
-        let config = try resolveServiceConfig()
+        let config = try await resolveServiceConfig()
         let decoded = try await performChatCompletion(
             config: config,
             messages: buildPayloadMessages(
@@ -3810,9 +3854,9 @@ final class AIChatManager: ObservableObject {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private func resolveServiceConfig() throws -> AIServiceConfig {
+    private func resolveServiceConfig() async throws -> AIServiceConfig {
         let baseURL = Defaults[.aiServiceBaseURL].trimmingCharacters(in: .whitespacesAndNewlines)
-        let apiKey = AIProviderCredentialStore.apiKey
+        let apiKey = await AIProviderCredentialStore.loadAPIKey()
         let requestedModel = Defaults[.aiServiceModel].trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard Defaults[.aiChatEnabled] else {

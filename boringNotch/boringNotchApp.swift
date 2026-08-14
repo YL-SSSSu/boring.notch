@@ -61,6 +61,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var singleInstanceLockDescriptor: Int32 = -1
     private var isSecondaryInstance = false
 
+    @MainActor
+    var hasOpenAssistantNotch: Bool {
+        guard coordinator.currentView == .assistant else { return false }
+        if Defaults[.showOnAllDisplays] {
+            return viewModels.values.contains { $0.notchState == .open }
+        }
+        return vm.notchState == .open
+    }
+
+    @MainActor
+    func prepareForAuxiliaryWindowPresentation() {
+        closeNotchTask?.cancel()
+        closeNotchTask = nil
+
+        let activeViewModels = Defaults[.showOnAllDisplays]
+            ? Array(viewModels.values)
+            : [vm]
+
+        for viewModel in activeViewModels {
+            viewModel.suppressHoverAutoOpen(for: 1.0)
+            if viewModel.notchState == .open {
+                viewModel.close()
+            }
+        }
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         guard acquireSingleInstanceLock() else {
             isSecondaryInstance = true
@@ -383,7 +409,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !isSecondaryInstance else { return }
-        _ = AIProviderCredentialStore.apiKey
 
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--bluetooth-battery-self-test") {

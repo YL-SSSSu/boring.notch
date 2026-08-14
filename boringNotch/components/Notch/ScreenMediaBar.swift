@@ -16,6 +16,7 @@ final class ScreenMediaBarController: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private var cancellables = Set<AnyCancellable>()
     private var isApplyingPosition = false
+    private var isSuppressedByAuxiliaryWindow = false
     private var visibilityTransitionID = UUID()
 
     private override init() {
@@ -56,13 +57,21 @@ final class ScreenMediaBarController: NSObject, NSWindowDelegate {
         cancellables.removeAll()
         visibilityTransitionID = UUID()
         panel?.orderOut(nil)
+        panel?.contentView = nil
         panel?.close()
         panel = nil
     }
 
+    func setSuppressedByAuxiliaryWindow(_ isSuppressed: Bool) {
+        guard isSuppressedByAuxiliaryWindow != isSuppressed else { return }
+        isSuppressedByAuxiliaryWindow = isSuppressed
+        updateVisibility()
+    }
+
     private func updateVisibility() {
         updateWindowLevel()
-        let shouldShow = Defaults[.screenMediaBarEnabled]
+        let shouldShow = !isSuppressedByAuxiliaryWindow
+            && Defaults[.screenMediaBarEnabled]
             && (MusicManager.shared.isPlaying || !MusicManager.shared.isPlayerIdle)
             && !MusicManager.shared.songTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
@@ -75,6 +84,7 @@ final class ScreenMediaBarController: NSObject, NSWindowDelegate {
 
     private func show() {
         let panel = panel ?? makePanel()
+        installContentIfNeeded(on: panel)
         guard !panel.isVisible else {
             panel.alphaValue = 1
             return
@@ -111,6 +121,7 @@ final class ScreenMediaBarController: NSObject, NSWindowDelegate {
             Task { @MainActor in
                 guard self?.visibilityTransitionID == transitionID else { return }
                 panel?.orderOut(nil)
+                panel?.contentView = nil
                 panel?.alphaValue = 1
             }
         }
@@ -140,6 +151,11 @@ final class ScreenMediaBarController: NSObject, NSWindowDelegate {
 
         applyPosition(restoredOrigin(for: panel.frame.size) ?? defaultOrigin(for: panel.frame.size))
         return panel
+    }
+
+    private func installContentIfNeeded(on panel: NSPanel) {
+        guard panel.contentView == nil else { return }
+        panel.contentView = NSHostingView(rootView: ScreenMediaBarView())
     }
 
     private func updateWindowLevel() {

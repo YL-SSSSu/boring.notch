@@ -190,7 +190,7 @@ struct MusicControlsView: View {
     }
 
     private var musicSlider: some View {
-        TimelineView(.animation(minimumInterval: musicManager.playbackRate > 0 ? 0.1 : nil)) { timeline in
+        TimelineView(.animation(minimumInterval: 0.25)) { timeline in
             MusicSliderView(
                 sliderValue: $sliderValue,
                 duration: $musicManager.songDuration,
@@ -1105,7 +1105,7 @@ private struct HomeMediaCard: View {
                     Spacer(minLength: 0)
                 }
 
-                TimelineView(.animation(minimumInterval: musicManager.playbackRate > 0 ? 0.1 : nil)) { timeline in
+                TimelineView(.animation(minimumInterval: 0.25)) { timeline in
                     MusicSliderView(
                         sliderValue: $sliderValue,
                         duration: $musicManager.songDuration,

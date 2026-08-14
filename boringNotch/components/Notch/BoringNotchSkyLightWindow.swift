@@ -59,6 +59,7 @@ class BoringNotchSkyLightWindow: NSPanel {
         backgroundColor = .clear
         isMovable = false
         becomesKeyOnlyIfNeeded = true
+        hidesOnDeactivate = false
         level = AppWindowPresentationCoordinator.defaultNotchLevel
         hasShadow = false
         isReleasedWhenClosed = false

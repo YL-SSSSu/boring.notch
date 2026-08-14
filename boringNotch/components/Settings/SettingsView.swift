@@ -2024,17 +2024,27 @@ struct AISettings: View {
         .navigationTitle("AI")
         .onAppear {
             if !hasLoadedAICredential {
-                aiServiceAPIKey = AIProviderCredentialStore.apiKey
-                hasLoadedAICredential = true
+                Task {
+                    let storedAPIKey = await AIProviderCredentialStore.loadAPIKey()
+                    guard !Task.isCancelled else { return }
+                    aiServiceAPIKey = storedAPIKey
+                    await Task.yield()
+                    hasLoadedAICredential = true
+                    aiManager.refreshCredentialState()
+                }
             }
             aiManager.refreshPersistentState()
         }
-        .onChange(of: aiServiceAPIKey) { _, newValue in
+        .task(id: aiServiceAPIKey) {
             guard hasLoadedAICredential else { return }
             do {
-                try AIProviderCredentialStore.saveAPIKey(newValue)
+                try await Task.sleep(for: .milliseconds(350))
+                try Task.checkCancellation()
+                try await AIProviderCredentialStore.saveAPIKey(aiServiceAPIKey)
                 aiCredentialError = nil
                 aiManager.refreshCredentialState()
+            } catch is CancellationError {
+                return
             } catch {
                 aiCredentialError = error.localizedDescription
             }

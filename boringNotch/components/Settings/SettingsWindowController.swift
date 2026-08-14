@@ -64,6 +64,7 @@ class SettingsWindowController: NSWindowController {
         guard let window else { return }
         let shouldCenter = !window.isVisible
 
+        (NSApp.delegate as? AppDelegate)?.prepareForAuxiliaryWindowPresentation()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         AppWindowPresentationCoordinator.shared.present(window)

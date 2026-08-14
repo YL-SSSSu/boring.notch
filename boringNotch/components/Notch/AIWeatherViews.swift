@@ -324,6 +324,7 @@ struct AIChatView: View {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
             manager.refreshPersistentState()
+            manager.refreshCredentialState()
 
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(150))
@@ -349,6 +350,7 @@ struct AIChatView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             manager.refreshPersistentState()
+            manager.refreshCredentialState()
         }
     }
 
