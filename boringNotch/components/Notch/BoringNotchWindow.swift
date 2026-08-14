@@ -17,6 +17,7 @@ final class AppWindowPresentationCoordinator {
     )
 
     private let presentedWindows = NSHashTable<NSWindow>.weakObjects()
+    private let yieldedNotchWindows = NSHashTable<NSWindow>.weakObjects()
     private var cancellables = Set<AnyCancellable>()
 
     private init() {
@@ -30,7 +31,7 @@ final class AppWindowPresentationCoordinator {
 
     var hasPresentedWindows: Bool {
         presentedWindows.allObjects.contains {
-            $0.isVisible && !$0.isMiniaturized
+            !$0.isMiniaturized
         }
     }
 
@@ -64,31 +65,48 @@ final class AppWindowPresentationCoordinator {
             configureAuxiliaryWindow(window)
         }
 
-        let hasVisibleWindow = presentedWindows.allObjects.contains {
-            $0.isVisible && !$0.isMiniaturized
+        let hasActiveWindow = presentedWindows.allObjects.contains {
+            !$0.isMiniaturized
         }
-        ScreenMediaBarController.shared.setSuppressedByAuxiliaryWindow(hasVisibleWindow)
-        setNotchWindowsYielding(hasVisibleWindow)
+        ScreenMediaBarController.shared.setSuppressedByAuxiliaryWindow(hasActiveWindow)
+        setNotchWindowsYielding(hasActiveWindow)
     }
 
     private func configureAuxiliaryWindow(_ window: NSWindow) {
         let staysOnTop = Defaults[.auxiliaryWindowsAlwaysOnTop]
         window.level = staysOnTop ? .floating : .normal
-        window.collectionBehavior = [.managed, .participatesInCycle, .fullScreenAuxiliary]
+        window.collectionBehavior = [
+            .managed,
+            .participatesInCycle,
+            .fullScreenAuxiliary,
+            .moveToActiveSpace,
+        ]
         if let panel = window as? NSPanel {
             panel.isFloatingPanel = staysOnTop
         }
     }
 
     private func setNotchWindowsYielding(_ shouldYield: Bool) {
-        for window in NSApp.windows where isNotchWindow(window) {
-            window.level = shouldYield ? .normal : Self.defaultNotchLevel
-            if shouldYield, window.isVisible {
-                window.orderBack(nil)
-            } else if window.isVisible {
-                window.orderFrontRegardless()
+        if shouldYield {
+            for window in NSApp.windows where isNotchWindow(window) {
+                window.level = .normal
+                if window.isVisible {
+                    yieldedNotchWindows.add(window)
+                    window.orderOut(nil)
+                }
             }
+            return
         }
+
+        for window in NSApp.windows where isNotchWindow(window) {
+            window.level = Self.defaultNotchLevel
+        }
+
+        for window in yieldedNotchWindows.allObjects {
+            window.level = Self.defaultNotchLevel
+            window.orderFrontRegardless()
+        }
+        yieldedNotchWindows.removeAllObjects()
     }
 
     private func isNotchWindow(_ window: NSWindow) -> Bool {

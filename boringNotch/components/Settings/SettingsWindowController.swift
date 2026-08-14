@@ -9,8 +9,11 @@ import AppKit
 import SwiftUI
 import Defaults
 
-class SettingsWindowController: NSWindowController {
+@MainActor
+final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
+
+    private var pendingPresentation: DispatchWorkItem?
     
     private init() {
         let window = NSWindow(
@@ -61,18 +64,32 @@ class SettingsWindowController: NSWindowController {
     }
     
     func showWindow() {
+        pendingPresentation?.cancel()
+        let presentation = DispatchWorkItem { [weak self] in
+            self?.presentWindow()
+        }
+        pendingPresentation = presentation
+        DispatchQueue.main.async(execute: presentation)
+    }
+
+    private func presentWindow() {
         guard let window else { return }
         let shouldCenter = !window.isVisible
 
         (NSApp.delegate as? AppDelegate)?.prepareForAuxiliaryWindowPresentation()
+        AppWindowPresentationCoordinator.shared.present(window)
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        AppWindowPresentationCoordinator.shared.present(window)
 
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
         if shouldCenter {
             window.center()
         }
         window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        pendingPresentation = nil
     }
     
     override func close() {
@@ -80,6 +97,8 @@ class SettingsWindowController: NSWindowController {
     }
     
     private func relinquishFocus() {
+        pendingPresentation?.cancel()
+        pendingPresentation = nil
         guard let window else { return }
         AppWindowPresentationCoordinator.shared.dismiss(window)
         AppWindowPresentationCoordinator.shared.relinquishApplicationFocusIfPossible()

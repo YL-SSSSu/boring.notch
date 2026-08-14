@@ -75,14 +75,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         closeNotchTask?.cancel()
         closeNotchTask = nil
 
-        let activeViewModels = Defaults[.showOnAllDisplays]
-            ? Array(viewModels.values)
-            : [vm]
+        let activeViewModels = [vm] + Array(viewModels.values)
 
         for viewModel in activeViewModels {
-            viewModel.suppressHoverAutoOpen(for: 1.0)
+            viewModel.suppressHoverAutoOpen(for: 2.0)
             if viewModel.notchState == .open {
-                viewModel.close()
+                viewModel.closeForAuxiliaryWindow()
             }
         }
     }
@@ -285,6 +283,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleDragEntersNotchRegion(onScreen screen: NSScreen) {
+        guard !AppWindowPresentationCoordinator.shared.hasPresentedWindows else { return }
         guard let uuid = screen.displayUUID else { return }
         
         if Defaults[.showOnAllDisplays], let viewModel = viewModels[uuid] {

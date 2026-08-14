@@ -289,6 +289,14 @@ class BoringViewModel: NSObject, ObservableObject {
         if SharingStateManager.shared.preventNotchClose {
             return
         }
+        performClose()
+    }
+
+    func closeForAuxiliaryWindow() {
+        performClose()
+    }
+
+    private func performClose() {
         self.notchSize = getClosedNotchSize(screenUUID: self.screenUUID)
         self.closedNotchSize = self.notchSize
         self.notchState = .closed
