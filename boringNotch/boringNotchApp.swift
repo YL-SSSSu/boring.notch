@@ -410,6 +410,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isSecondaryInstance else { return }
 
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--credential-store-self-test") {
+            let result = AIProviderCredentialStore.runRuntimeSelfTest()
+            if let data = try? JSONSerialization.data(
+                withJSONObject: result,
+                options: [.sortedKeys]
+            ) {
+                FileHandle.standardOutput.write(data)
+                FileHandle.standardOutput.write(Data([0x0A]))
+            }
+            NSApplication.shared.terminate(nil)
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--bluetooth-battery-self-test") {
             Task { @MainActor in
                 let payload = await XPCHelperClient.shared.bluetoothAccessoryBatteryData()

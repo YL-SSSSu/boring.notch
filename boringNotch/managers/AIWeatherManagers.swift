@@ -25,8 +25,11 @@ struct AgentFileReadError: LocalizedError {
 }
 
 enum AIProviderCredentialStore {
-    private static let service = "\(Bundle.main.bundleIdentifier ?? "theboringteam.boringnotch").ai-provider"
-    private static let account = "chat-completions-api-key"
+    // A local ad-hoc build has no provisioning profile, so it cannot use the
+    // iOS-style data-protection keychain. Keep this item in the macOS keychain
+    // and use a fresh namespace so legacy ACLs never trigger an access prompt.
+    private static let service = "\(Bundle.main.bundleIdentifier ?? "theboringteam.boringnotch").ai-provider-v2"
+    private static let account = "openai-compatible-api-key"
     private static let accessCoordinator = CredentialAccessCoordinator()
 
     private actor CredentialAccessCoordinator {
@@ -86,22 +89,34 @@ enum AIProviderCredentialStore {
 
     private static func saveAPIKeySynchronously(_ rawValue: String) throws {
         let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let query = baseQuery
+        try writeKeychainValue(value, service: service, account: account)
+        Defaults[.aiServiceAPIKey] = ""
+    }
+
+    private static func writeKeychainValue(
+        _ value: String,
+        service: String,
+        account: String
+    ) throws {
+        let query = baseQuery(service: service, account: account)
 
         if value.isEmpty {
-            let status = SecItemDelete(query as CFDictionary)
+            var deleteQuery = query
+            deleteQuery[kSecUseAuthenticationUI] = kSecUseAuthenticationUIFail
+            let status = SecItemDelete(deleteQuery as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else {
                 throw credentialError(status)
             }
-            Defaults[.aiServiceAPIKey] = ""
             return
         }
 
         let attributes: [CFString: Any] = [
             kSecValueData: Data(value.utf8),
-            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecAttrLabel: "蛋神 AI API Key",
         ]
-        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        var updateQuery = query
+        updateQuery[kSecUseAuthenticationUI] = kSecUseAuthenticationUIFail
+        var status = SecItemUpdate(updateQuery as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             var item = query
             for (key, value) in attributes {
@@ -113,20 +128,21 @@ enum AIProviderCredentialStore {
         guard status == errSecSuccess else {
             throw credentialError(status)
         }
-        Defaults[.aiServiceAPIKey] = ""
     }
 
-    private static var baseQuery: [CFString: Any] {
+    private static func baseQuery(service: String, account: String) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: account,
-            kSecUseDataProtectionKeychain: true,
         ]
     }
 
-    private static func readKeychainValue() throws -> String {
-        var query = baseQuery
+    private static func readKeychainValue(
+        service: String = AIProviderCredentialStore.service,
+        account: String = AIProviderCredentialStore.account
+    ) throws -> String {
+        var query = baseQuery(service: service, account: account)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         query[kSecUseAuthenticationUI] = kSecUseAuthenticationUIFail
@@ -146,6 +162,29 @@ enum AIProviderCredentialStore {
         }
         return value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    #if DEBUG
+    static func runRuntimeSelfTest() -> [String: Bool] {
+        let testService = "\(service).runtime-self-test"
+        let testAccount = "ephemeral-test-value"
+        let marker = UUID().uuidString
+
+        do {
+            try writeKeychainValue(marker, service: testService, account: testAccount)
+            let storedValue = try readKeychainValue(service: testService, account: testAccount)
+            try writeKeychainValue("", service: testService, account: testAccount)
+            let deletedValue = try readKeychainValue(service: testService, account: testAccount)
+            return [
+                "write": true,
+                "read": storedValue == marker,
+                "delete": deletedValue.isEmpty,
+            ]
+        } catch {
+            try? writeKeychainValue("", service: testService, account: testAccount)
+            return ["write": false, "read": false, "delete": false]
+        }
+    }
+    #endif
 
     private static func credentialError(_ status: OSStatus) -> AgentFileReadError {
         let message = SecCopyErrorMessageString(status, nil) as String?
